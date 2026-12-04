@@ -1,7 +1,17 @@
 {
   "name": "blog-de-notas",
+  "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "./public"
-  }
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "blog-de-notas-db",
+      "database_id": "9f4c114b-f91f-4086-8d7d-1c1c2b529091"
+    }
+  ]
 }

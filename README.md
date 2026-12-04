@@ -1,28 +1,27 @@
 # Bitácora · Blog de notas
 
-App web simple para guardar y clasificar notas. Un solo archivo HTML, sin dependencias ni build.
-
-## Funciones
-- Notas con título y texto, guardadas automáticamente en el navegador.
-- Categorías (con opción de crear las tuyas) y notas fijadas.
-- Búsqueda.
-- Historial de versiones por nota, con restauración.
-- Tema claro / oscuro.
-- Copia de seguridad: exportar e importar en JSON.
+App de notas (categorías, búsqueda, historial de versiones, tema claro/oscuro) con base de datos D1 en Cloudflare y un servidor MCP para guardar notas desde Claude.
 
 ## Estructura
 ```
-public/index.html   La aplicación
-wrangler.jsonc      Configuración para desplegar en Cloudflare
+public/index.html   La aplicación web
+src/index.js        Worker: /api (app), /mcp (conector de Claude)
+wrangler.jsonc      Worker + assets + base D1 (blog-de-notas-db)
 ```
 
-## Despliegue en Cloudflare
-1. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Import a repository**.
-2. Elige este repositorio, rama `main`.
-3. Deja el comando de build vacío y el de deploy como `npx wrangler deploy`.
-4. Guarda y despliega. Cada `git push` a `main` vuelve a publicar la app.
+## Despliegue
+Cloudflare → Workers & Pages → Create → Import a repository → este repo, rama `main`.
+Build vacío, deploy: `npx wrangler deploy`. La base D1 ya está creada y enlazada en `wrangler.jsonc`.
 
-Prueba local: abre `public/index.html` en el navegador.
+## Acceso
+La clave de acceso está en la tabla `settings` de D1 (`key = 'access_key'`), no en este repositorio.
+- La app la pide la primera vez que se abre desde la URL pública.
+- Para cambiarla: `UPDATE settings SET value = 'nueva-clave' WHERE key = 'access_key';`
 
-## Datos
-Las notas viven en el `localStorage` del navegador donde se abra la app. Usa **Exportar** (⬇) para respaldarlas.
+## Conector MCP (Claude)
+URL: `https://<tu-worker>.workers.dev/mcp/<clave-de-acceso>`
+
+Claude → Ajustes → Conectores → Agregar conector personalizado → pega esa URL (sin OAuth).
+
+Herramientas: `guardar_nota`, `listar_notas`, `buscar_notas`, `leer_nota`.
+Las notas guardadas desde el chat aparecen en la app al abrirla o volver a ella.

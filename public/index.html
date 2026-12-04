@@ -78,7 +78,53 @@ var sel=null,filter="Todas",q="",histOpen=false,lastSnap=0;
 function $(i){return document.getElementById(i)}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function fmt(t){var d=new Date(t);return d.toLocaleDateString("es",{day:"2-digit",month:"short"})+" "+d.toLocaleTimeString("es",{hour:"2-digit",minute:"2-digit"})}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast("No se pudo guardar")}}
+var dirty={},gone={},catsDirty=false,online=false,ftimer=null,KEYK="bitacora.key";
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast("No se pudo guardar")}
+  var n=get();if(n)dirty[n.id]=1;
+  flushSoon();
+}
+function api(method,path,body){
+  return fetch(path,{method:method,headers:{"Authorization":"Bearer "+(localStorage.getItem(KEYK)||""),"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+}
+function flushSoon(){if(online){clearTimeout(ftimer);ftimer=setTimeout(flush,700)}}
+async function flush(){
+  if(!online)return;
+  var ids=Object.keys(dirty),del=Object.keys(gone),cd=catsDirty;dirty={};gone={};catsDirty=false;
+  try{
+    for(var i=0;i<ids.length;i++){var n=D.notes.find(function(x){return x.id===ids[i]});if(n){var r=await api("PUT","/api/notes/"+n.id,n);if(!r.ok)throw 0}}
+    for(var j=0;j<del.length;j++){var r2=await api("DELETE","/api/notes/"+del[j]);if(!r2.ok)throw 0}
+    if(cd){var r3=await api("PUT","/api/cats",D.cats);if(!r3.ok)throw 0}
+  }catch(e){ids.forEach(function(id){dirty[id]=1});del.forEach(function(id){gone[id]=1});if(cd)catsDirty=true;toast("Sin conexión: se reintentará")}
+}
+async function pull(first){
+  if(location.protocol.indexOf("http")!==0)return;
+  var r;
+  try{r=await api("GET","/api/state")}catch(e){return}
+  if(r.status===401){
+    var k=prompt("Escribe tu clave de acceso de Bitácora:");
+    if(!k)return;
+    localStorage.setItem(KEYK,k.trim());
+    try{r=await api("GET","/api/state")}catch(e){return}
+  }
+  if(r.status===401){localStorage.removeItem(KEYK);toast("Clave incorrecta");return}
+  if(!r.ok)return;
+  var s=await r.json();online=true;
+  var changed=false;
+  (s.cats||[]).forEach(function(c){if(D.cats.indexOf(c)<0){D.cats.push(c);changed=true}});
+  s.notes.forEach(function(sn){
+    var l=D.notes.find(function(x){return x.id===sn.id});
+    if(!l){D.notes.push(sn);changed=true}
+    else if(sn.updated>l.updated){Object.keys(sn).forEach(function(k2){l[k2]=sn[k2]});changed=true}
+  });
+  var serverIds={};s.notes.forEach(function(x){serverIds[x.id]=1});
+  D.notes.forEach(function(n){if(!serverIds[n.id])dirty[n.id]=1});
+  if(D.cats.length!==(s.cats||[]).length){catsDirty=true}
+  try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}
+  if(changed){if(sel&&!get())sel=null;all()}
+  flush();
+  if(first)toast("Sincronizado con la nube");
+}
 function get(){return D.notes.find(function(n){return n.id===sel})}
 function toast(m){var t=$("toast");t.textContent=m;t.className="toast on";clearTimeout(toast.h);toast.h=setTimeout(function(){t.className="toast"},2000)}
 
@@ -129,7 +175,7 @@ $("new").onclick=function(){
 $("q").oninput=function(e){q=e.target.value;drawList()};
 $("cats").onclick=function(e){
   var c=e.target.dataset.c;if(!c)return;
-  if(c==="__add"){var nm=prompt("Nombre de la nueva categoría:");if(nm&&nm.trim()&&D.cats.indexOf(nm.trim())<0){D.cats.push(nm.trim());save();drawCats();drawEd()}return}
+  if(c==="__add"){var nm=prompt("Nombre de la nueva categoría:");if(nm&&nm.trim()&&D.cats.indexOf(nm.trim())<0){D.cats.push(nm.trim());catsDirty=true;save();drawCats();drawEd()}return}
   filter=c;drawCats();drawList();
 };
 $("list").onclick=function(e){
@@ -150,7 +196,7 @@ $("ed").onclick=function(e){
   if(id==="pin"){n.pin=!n.pin;save();all()}
   if(id==="hist"){snap(n,true);histOpen=true;save();drawEd()}
   if(id==="back"){histOpen=false;drawEd()}
-  if(id==="del"&&confirm("¿Borrar esta nota? No se puede deshacer.")){D.notes=D.notes.filter(function(x){return x!==n});sel=null;save();all()}
+  if(id==="del"&&confirm("¿Borrar esta nota? No se puede deshacer.")){gone[n.id]=1;delete dirty[n.id];D.notes=D.notes.filter(function(x){return x!==n});sel=null;save();all()}
   if(e.target.dataset.rv!==undefined){
     snap(n,true);var v=n.versions[+e.target.dataset.rv];
     n.title=v.title;n.body=v.body;n.updated=Date.now();save();histOpen=false;all();toast("Versión restaurada");
@@ -173,12 +219,14 @@ $("file").onchange=function(e){
     var ids={};D.notes.forEach(function(n){ids[n.id]=1});var add=0;
     d.notes.forEach(function(n){if(!ids[n.id]){n.versions=n.versions||[];D.notes.push(n);add++}});
     (d.cats||[]).forEach(function(c){if(D.cats.indexOf(c)<0)D.cats.push(c)});
-    save();all();toast("Se agregaron "+add+" notas");
+    D.notes.forEach(function(n){dirty[n.id]=1});catsDirty=true;save();all();toast("Se agregaron "+add+" notas");
   }catch(x){toast("Archivo no válido")}e.target.value=""};
   r.readAsText(f);
 };
 window.addEventListener("beforeunload",function(){var n=get();if(n){snap(n,false);save()}});
 applyTheme();all();
+pull(true);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)pull(false)});
 </script>
 </body>
 </html>
