@@ -1,6 +1,8 @@
 // Bitácora · Worker: sirve la app (public/), la API (/api) y el servidor MCP (/mcp).
 // Las notas viven en D1 (binding DB). La clave de acceso está en la tabla settings (key = access_key).
 
+import { oauthRoute, verifyToken, resourceMetadataUrl, CORS } from "./oauth.js";
+
 const DEFAULT_CATS = ["Ideas", "Trabajo", "Personal", "Pendientes"];
 
 const json = (obj, status = 200, extra = {}) =>
@@ -242,13 +244,13 @@ async function rpc(env, msg) {
 }
 
 async function mcp(request, env, url) {
-  const key = await accessKey(env);
-  const fromPath = (url.pathname.match(/^\/mcp\/([^/]+)\/?$/) || [])[1];
-  const fromHeader = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!same(fromPath || fromHeader, key)) return json({ error: "no autorizado" }, 401);
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!(await verifyToken(env, token)))
+    return json({ error: "no autorizado" }, 401, {
+      "www-authenticate": `Bearer resource_metadata="${resourceMetadataUrl(url)}"`,
+    });
 
-  if (request.method === "GET" || request.method === "DELETE") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
-  if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
+  if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
 
   let body;
   try {
@@ -264,15 +266,29 @@ async function mcp(request, env, url) {
   return res ? json(res) : new Response(null, { status: 202 });
 }
 
+const withCors = (res) => {
+  const r = new Response(res.body, res);
+  for (const [k, v] of Object.entries(CORS)) r.headers.set(k, v);
+  return r;
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const p = url.pathname;
+    const dynamic =
+      p.startsWith("/api/") || p === "/mcp" || p.startsWith("/mcp/") || p === "/authorize" || p === "/token" || p === "/register" || p.startsWith("/.well-known/");
+    if (!dynamic) return env.ASSETS.fetch(request);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     try {
-      if (url.pathname.startsWith("/api/")) return await api(request, env, url);
-      if (url.pathname === "/mcp" || url.pathname.startsWith("/mcp/")) return await mcp(request, env, url);
+      let res;
+      if (p.startsWith("/api/")) res = await api(request, env, url);
+      else if (p === "/mcp" || p.startsWith("/mcp/")) res = await mcp(request, env, url);
+      else res = await oauthRoute(request, env, url, accessKey, same);
+      if (!res) res = json({ error: "no encontrado" }, 404);
+      return withCors(res);
     } catch (e) {
-      return json({ error: "error interno" }, 500);
+      return withCors(json({ error: "error interno" }, 500));
     }
-    return env.ASSETS.fetch(request);
   },
 };

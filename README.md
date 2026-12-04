@@ -19,9 +19,15 @@ La clave de acceso está en la tabla `settings` de D1 (`key = 'access_key'`), no
 - Para cambiarla: `UPDATE settings SET value = 'nueva-clave' WHERE key = 'access_key';`
 
 ## Conector MCP (Claude)
-URL: `https://<tu-worker>.workers.dev/mcp/<clave-de-acceso>`
+Servidor MCP remoto (Streamable HTTP) con OAuth 2.1: registro dinámico de clientes, PKCE S256 y tokens con caducidad (acceso 1 h, renovación 30 días).
 
-Claude → Ajustes → Conectores → Agregar conector personalizado → pega esa URL (sin OAuth).
+URL del conector: `https://<tu-worker>.workers.dev/mcp`
+
+Claude → Ajustes → Conectores → Agregar conector personalizado → pega esa URL. Claude abre la pantalla de autorización de Bitácora: escribe tu clave de acceso y pulsa Autorizar.
 
 Herramientas: `guardar_nota`, `listar_notas`, `buscar_notas`, `leer_nota`.
 Las notas guardadas desde el chat aparecen en la app al abrirla o volver a ella.
+
+Para revocar todos los accesos: `DELETE FROM oauth_tokens;`
+
+Tablas D1: `notes`, `settings`, `oauth_clients`, `oauth_codes`, `oauth_tokens`.
